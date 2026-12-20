@@ -1,0 +1,321 @@
+openapi: 3.0.3
+info:
+  title: Тёплый дом
+  version: 1.0.0
+  description: |
+    Контракты целевой системы для управления отоплением через API Gateway.
+    Шлюз проверяет права пользователя на дом и устройство.
+    Параметры запросов и тела сообщений приведены в examples.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /houses/{house_id}/devices/{device_id}:
+    parameters:
+      - $ref: '#/components/parameters/HouseId'
+      - $ref: '#/components/parameters/DeviceId'
+    get:
+      tags: [Дома и устройства]
+      operationId: getDevice
+      summary: Получить сведения об устройстве
+      responses:
+        '200':
+          description: Устройство зарегистрировано в указанном доме
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+              examples:
+                relay:
+                  value:
+                    id: 21b26960-64fc-4756-b398-17e5fb909402
+                    module_id: 7aa091b4-f2f6-4bfc-a0cc-c6e51bd26977
+                    type_id: 907bf18b-52f7-49ca-bdf9-2b12c8ea6a54
+                    serial_number: HEAT-1024
+                    location: Гостиная
+                    status: online
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /houses/{house_id}/devices/{device_id}/telemetry/latest:
+    parameters:
+      - $ref: '#/components/parameters/HouseId'
+      - name: device_id
+        in: path
+        required: true
+        description: Идентификатор датчика
+        schema: {type: string, format: uuid}
+        examples:
+          sensor:
+            value: 855dd263-a3eb-41a3-a344-fac11a85b715
+    get:
+      tags: [Телеметрия]
+      operationId: getLatestMeasurement
+      summary: Получить последнее показание по метрике
+      description: Возвращает последнее сохранённое измерение по measured_at без опроса датчика.
+      parameters:
+        - name: metric
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          examples:
+            temperature:
+              value: temperature
+      responses:
+        '200':
+          description: Последнее показание
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelemetryData'
+              examples:
+                temperature:
+                  value:
+                    event_id: 27e376cc-7715-4270-b65c-3a9dba7769e1
+                    device_id: 855dd263-a3eb-41a3-a344-fac11a85b715
+                    metric: temperature
+                    value: 17.5
+                    unit: °C
+                    measured_at: '2026-12-20T10:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /houses/{house_id}/heating/{device_id}/commands:
+    parameters:
+      - $ref: '#/components/parameters/HouseId'
+      - $ref: '#/components/parameters/DeviceId'
+    post:
+      tags: [Отопление]
+      operationId: sendHeatingCommand
+      summary: Включить или выключить отопление
+      description: |
+        Клиент или сервис сценариев задаёт целевое состояние реле.
+        Повтор той же команды с тем же command_id не вызывает повторную отправку.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HeatingRequest'
+            examples:
+              turnOn:
+                value:
+                  command_id: 1b97137b-74e3-48cc-a351-0c30dd91ae53
+                  action: 'ON'
+      responses:
+        '202':
+          description: Команда принята. Подтверждение реле ещё не получено.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HeatingCommand'
+              examples:
+                pending:
+                  value:
+                    command_id: 1b97137b-74e3-48cc-a351-0c30dd91ae53
+                    device_id: 21b26960-64fc-4756-b398-17e5fb909402
+                    action: 'ON'
+                    status: PENDING
+                    created_at: '2026-12-20T10:00:01Z'
+                    expires_at: '2026-12-20T10:00:31Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Идентификатор команды уже занят другой командой
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                conflict:
+                  value: {message: Этот command_id уже использован для другого действия или устройства}
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /houses/{house_id}/heating/{device_id}/commands/{command_id}:
+    parameters:
+      - $ref: '#/components/parameters/HouseId'
+      - $ref: '#/components/parameters/DeviceId'
+      - name: command_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+        examples:
+          turnOn:
+            value: 1b97137b-74e3-48cc-a351-0c30dd91ae53
+    get:
+      tags: [Отопление]
+      operationId: getHeatingCommand
+      summary: Проверить результат команды
+      responses:
+        '200':
+          description: Текущее состояние обработки команды
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HeatingCommand'
+              examples:
+                applied:
+                  value:
+                    command_id: 1b97137b-74e3-48cc-a351-0c30dd91ae53
+                    device_id: 21b26960-64fc-4756-b398-17e5fb909402
+                    action: 'ON'
+                    status: APPLIED
+                    created_at: '2026-12-20T10:00:01Z'
+                    expires_at: '2026-12-20T10:00:31Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    HouseId:
+      name: house_id
+      in: path
+      required: true
+      description: Дом, к которому у пользователя есть доступ
+      schema: {type: string, format: uuid}
+      examples:
+        home:
+          value: d857cc8d-f604-43f3-874e-424ae018634a
+    DeviceId:
+      name: device_id
+      in: path
+      required: true
+      description: Идентификатор устройства в доме
+      schema: {type: string, format: uuid}
+      examples:
+        relay:
+          value: 21b26960-64fc-4756-b398-17e5fb909402
+  schemas:
+    Device:
+      type: object
+      required: [id, module_id, type_id, serial_number, location, status]
+      properties:
+        id: {type: string, format: uuid}
+        module_id: {type: string, format: uuid}
+        type_id: {type: string, format: uuid}
+        serial_number: {type: string}
+        location: {type: string}
+        status:
+          type: string
+          description: Доступность устройства для связи
+          enum: [online, offline]
+    TelemetryData:
+      type: object
+      required: [event_id, device_id, metric, value, unit, measured_at]
+      properties:
+        event_id: {type: string, format: uuid}
+        device_id: {type: string, format: uuid}
+        metric: {type: string}
+        value: {type: number}
+        unit: {type: string}
+        measured_at: {type: string, format: date-time}
+    HeatingRequest:
+      type: object
+      required: [command_id, action]
+      properties:
+        command_id: {type: string, format: uuid}
+        action:
+          type: string
+          enum: ['ON', 'OFF']
+    HeatingCommand:
+      allOf:
+        - $ref: '#/components/schemas/HeatingRequest'
+        - type: object
+          required: [device_id, status, created_at, expires_at]
+          properties:
+            device_id: {type: string, format: uuid}
+            status:
+              type: string
+              enum: [PENDING, APPLIED, REJECTED, UNKNOWN]
+              description: |
+                PENDING — ожидается ответ, APPLIED — реле подтвердило выполнение,
+                REJECTED — реле отклонило команду, UNKNOWN — ответ не пришёл вовремя.
+            created_at: {type: string, format: date-time}
+            expires_at: {type: string, format: date-time}
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message: {type: string}
+  responses:
+    BadRequest:
+      description: Ошибка в параметрах или теле запроса
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            invalidId:
+              value: {message: Некорректный формат device_id}
+    Unauthorized:
+      description: Токен отсутствует или недействителен
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            unauthorized:
+              value: {message: Требуется авторизация}
+    Forbidden:
+      description: Недостаточно прав для операции
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            denied:
+              value: {message: Доступ к дому запрещён}
+    NotFound:
+      description: Запрошенное устройство, показание или команда не найдены
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            missing:
+              value: {message: Устройство не найдено в указанном доме}
+    InternalError:
+      description: Внутренняя ошибка сервиса
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            failure:
+              value: {message: Не удалось обработать запрос}

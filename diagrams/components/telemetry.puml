@@ -1,0 +1,22 @@
+@startuml
+skinparam backgroundColor #FDFEFF
+!include <C4/C4_Component>
+skinparam ranksep 32
+skinparam nodesep 38
+title Телеметрия • Приём показаний и чтение истории
+Container(api, "API Gateway", "HTTP reverse proxy")
+ContainerQueue(bus, "MQTT-брокер", "Mosquitto")
+Container_Boundary(tel, "Телеметрия") {
+  Component(sub, "Приёмник показаний", "Go / MQTT", "Читает идентификатор устройства\nиз топика и разбирает событие")
+  Component(norm, "Обработка измерения", "Go", "Проверяет метрику, единицу\nи время измерения")
+  Component(http, "HTTP API", "Go", "Запрашивает последнее значение\nили историю за период")
+  Component(repo, "Хранилище измерений", "Go / pgx", "Отсекает дубли по event_id.\nПоследнее значение выбирает\nпо времени измерения")
+}
+ContainerDb(db, "telemetry", "PostgreSQL", "История по дому, устройству и метрике")
+Rel_D(bus, sub, "Доставляет показания", "MQTT")
+Rel_D(sub, norm, "Передаёт измерение")
+Rel_D(norm, repo, "Сохраняет показание")
+Rel_D(api, http, "Запрашивает данные\nв пределах дома", "HTTP / JSON")
+Rel_D(http, repo, "Читает выборку")
+Rel_R(repo, db, "Записывает и читает показания", "SQL")
+@enduml

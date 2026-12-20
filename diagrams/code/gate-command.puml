@@ -1,0 +1,76 @@
+@startuml
+skinparam backgroundColor #FDFEFF
+title Ворота • Команда на отпирание замка
+hide footbox
+skinparam maxMessageSize 180
+skinparam shadowing false
+skinparam sequence {
+  ParticipantBackgroundColor #E1EFFB
+  ParticipantBorderColor #27699B
+  ArrowColor #235881
+  LifeLineBorderColor #7B91A1
+  GroupBackgroundColor #EFF6FC
+}
+participant "Веб-приложение" as web
+participant "API Gateway" as gw
+participant "Дома и устройства" as reg
+box "Ворота" #F3F8FC
+  participant "HTTP API" as api
+  participant "CommandHandler" as handler
+  participant "PostgresStore" as db
+  participant "OutboxWorker" as worker
+  participant "AckHandler" as ack
+end box
+queue "MQTT" as bus
+participant "Реле" as relay
+
+web -> gw : UNLOCK, device_id, command_id
+gw -> reg : Проверить пользователя, дом, устройство и действие
+break Доступ запрещён
+  reg --> gw : Отказ
+  gw --> web : 403 Forbidden
+end
+reg --> gw : Разрешение, профиль
+gw -> api : Команда и проверенные права
+api -> handler : SetLock(cmd, grant)
+handler -> db : SaveWithOutbox(cmd)
+note over handler,db
+  Одна транзакция. Повтор той же команды
+  возвращает прежний результат без новой отправки.
+end note
+db --> handler : Команда сохранена
+handler --> api : command_id, PENDING
+api --> gw : 202 Accepted
+gw --> web : command_id, PENDING
+
+== Доставка новой команды ==
+worker -> db : NextPending()
+db --> worker : cmd, expires_at
+worker ->> bus : UNLOCK, command_id, expires_at (QoS 1, retain=false)
+bus --> worker : PUBACK
+worker -> db : MarkPublished(command_id)
+bus ->> relay : Команда
+note over bus,relay
+  Реле проверяет срок действия и command_id.
+  Просроченную команду выполнять нельзя.
+end note
+alt Получен ответ устройства
+  relay ->> bus : command_id, результат, состояние замка
+  bus ->> ack : Ответ в топике устройства
+  ack -> db : ApplyAck(ack)
+else Нет ответа к установленному сроку
+  ack -> db : ExpirePending(now)
+  note over db,ack
+    Статус команды UNKNOWN.
+    Последнее подтверждённое состояние не меняется.
+  end note
+end
+web -> gw : Запрос статуса по command_id
+gw -> reg : Повторная проверка доступа
+reg --> gw : Разрешено
+gw -> api : Запрос статуса в пределах дома
+api -> db : Status(home_id, command_id)
+db --> api : Результат
+api --> gw : Статус команды
+gw --> web : Выполнена, отклонена или результат неизвестен
+@enduml
