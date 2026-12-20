@@ -1,0 +1,60 @@
+@startuml
+skinparam backgroundColor #FDFEFF
+!include <C4/C4_Container>
+title Тёплый дом • Контейнеры целевой системы
+skinparam nodesep 32
+skinparam ranksep 52
+
+Person(user, "Житель", "Управляет своим домом")
+System_Boundary(home, "Тёплый дом") {
+  Container(web, "Веб-приложение", "SPA", "Личный кабинет жителя")
+  Container(api, "API Gateway", "HTTP reverse proxy", "Проверка прав через реестр,\nмаршрутизация запросов")
+  Container(reg, "Дома и устройства", "Go", "Учётные записи, доступ,\nпривязка устройств")
+  Container(heat, "Отопление", "Go", "Управление обогревом")
+  Container(light, "Освещение", "Go", "Управление светом")
+  Container(gate, "Ворота", "Go", "Управление замком")
+  Container(tel, "Телеметрия", "Go", "Показания и история")
+  Container(rule, "Сценарии", "Go", "Правила автоматизации")
+  Container(cam, "Видеонаблюдение", "Go", "Доступ к трансляциям")
+
+  ContainerQueue(bus, "MQTT-брокер", "Mosquitto", "Команды, подтверждения\nи события устройств")
+  ContainerDb(regdb, "homes", "PostgreSQL")
+  ContainerDb(heatdb, "heating", "PostgreSQL")
+  ContainerDb(lightdb, "lighting", "PostgreSQL")
+  ContainerDb(gatedb, "gates", "PostgreSQL")
+  ContainerDb(teldb, "telemetry", "PostgreSQL")
+  ContainerDb(ruledb, "rules", "PostgreSQL")
+  ContainerDb(camdb, "video", "PostgreSQL")
+}
+System_Ext(iot, "Устройства партнёров", "Датчики и реле с MQTT\nили совместимым хабом")
+System_Ext(video, "Видеоплатформа партнёра", "Камеры и трансляции")
+
+Rel_R(user, web, "Работает в браузере", "HTTPS")
+Rel_D(web, api, "Запросы к API", "HTTPS / JSON")
+Rel_D(api, reg, "Вход, права,\nустройства", "HTTP")
+Rel_D(api, heat, "Обогрев", "HTTP")
+Rel_D(api, light, "Свет", "HTTP")
+Rel_D(api, gate, "Замок", "HTTP")
+Rel_D(api, tel, "Показания", "HTTP")
+Rel_D(api, rule, "Правила", "HTTP")
+Rel_D(api, cam, "Просмотр", "HTTP")
+Rel_U(rule, api, "Выполняет действие\nот имени владельца", "HTTP")
+Rel_D(reg, regdb, "Реестр", "SQL")
+Rel_D(heat, heatdb, "Обогрев", "SQL")
+Rel_D(light, lightdb, "Свет", "SQL")
+Rel_D(gate, gatedb, "Замки", "SQL")
+Rel_D(tel, teldb, "Замеры", "SQL")
+Rel_D(rule, ruledb, "Правила", "SQL")
+Rel_D(cam, camdb, "Камеры", "SQL")
+BiRel_D(heat, bus, "Команды,\nответы", "MQTT")
+BiRel_D(light, bus, "Команды,\nответы", "MQTT")
+BiRel_D(gate, bus, "Команды,\nответы", "MQTT")
+Rel_U(bus, tel, "Показания", "MQTT")
+Rel_U(bus, rule, "Показания", "MQTT")
+Rel_D(reg, bus, "Настраивает\nдоступ", "MQTT")
+gatedb -[hidden]down-> bus
+BiRel_D(bus, iot, "Команды, ответы, показания", "MQTT / TLS")
+camdb -[hidden]down-> video
+Rel_D(cam, video, "Запрашивает ссылку", "HTTPS")
+Rel_D(web, video, "Читает видеопоток по временной ссылке", "HLS / HTTPS")
+@enduml

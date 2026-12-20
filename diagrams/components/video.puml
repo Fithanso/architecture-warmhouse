@@ -1,0 +1,22 @@
+@startuml
+skinparam backgroundColor #FDFEFF
+!include <C4/C4_Component>
+skinparam ranksep 32
+skinparam nodesep 38
+title Видеонаблюдение • Доступ к прямой трансляции
+Container(api, "API Gateway", "HTTP reverse proxy", "Проверяет доступ к камере")
+Container_Boundary(cam, "Видеонаблюдение") {
+  Component(http, "HTTP API", "Go", "Принимает запрос на просмотр\nи возвращает временную ссылку")
+  Component(session, "Сеанс просмотра", "Go", "Для камеры дома запрашивает\nссылку и учитывает срок её действия")
+  Component(repo, "Каталог камер", "Go / pgx", "Сохраняет соответствие камеры\nи устройства при первом запросе")
+  Component(adapter, "Клиент видеоплатформы", "Go / HTTP", "Запрашивает доступ к потоку\nконкретной камеры")
+}
+ContainerDb(db, "video", "PostgreSQL", "Идентификаторы камер и сеансы")
+System_Ext(video, "Видеоплатформа партнёра", "Отдаёт поток напрямую браузеру")
+Rel_R(api, http, "Передаёт проверенный ID\nкамеры партнёра", "HTTP / JSON")
+Rel_D(http, session, "Открывает сеанс")
+Rel_D(session, repo, "Сверяет камеру,\nзаписывает сеанс")
+Rel_D(session, adapter, "Запрашивает ссылку")
+Rel_L(repo, db, "Читает и записывает", "SQL")
+Rel_R(adapter, video, "Получает URL для HLS", "HTTPS")
+@enduml

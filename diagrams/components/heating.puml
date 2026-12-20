@@ -1,0 +1,26 @@
+@startuml
+skinparam backgroundColor #FDFEFF
+!include <C4/C4_Component>
+skinparam ranksep 34
+skinparam nodesep 40
+title Отопление • Управление обогревом
+Container(api, "API Gateway", "HTTP reverse proxy", "Передаёт проверенные права\nи профиль устройства")
+Container_Boundary(service, "Отопление") {
+  Component(http, "HTTP API", "Go", "Принимает SetHeating и запросы\nстатуса по command_id")
+  Component(handler, "Обработчик команд", "Go", "Проверяет профиль реле и задаёт\nрежим ON или OFF")
+  Component(repo, "Хранилище команд", "Go / pgx", "Записывает команду и outbox\nв одной транзакции. Отсекает\nповторы по command_id")
+  Component(send, "Отправитель", "Go / MQTT", "Публикует команды из outbox,\nпока не истёк срок действия")
+  Component(ack, "Обработчик ответов", "Go / MQTT", "Сверяет устройство и command_id.\nОтмечает результат или тайм-аут")
+}
+ContainerDb(db, "heating", "PostgreSQL", "Режим обогрева,\nкоманды и outbox")
+ContainerQueue(bus, "MQTT-брокер", "Mosquitto")
+Rel_R(api, http, "Команда или статус", "HTTP / JSON")
+Rel_D(http, handler, "Вызывает SetHeating")
+Rel_D(handler, repo, "Сохраняет команду")
+Rel_D(http, repo, "Читает статус")
+Rel_L(repo, db, "Читает и записывает", "SQL")
+Rel_U(send, repo, "Берёт команду,\nотмечает отправку")
+Rel_U(ack, repo, "Обновляет статус\nи состояние")
+Rel_D(send, bus, "Публикует команду", "MQTT")
+Rel_U(bus, ack, "Доставляет ответ реле", "MQTT")
+@enduml

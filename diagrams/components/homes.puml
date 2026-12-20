@@ -1,0 +1,26 @@
+@startuml
+skinparam backgroundColor #FDFEFF
+!include <C4/C4_Component>
+skinparam ranksep 32
+skinparam nodesep 38
+title Дома и устройства • Подключение и проверка доступа
+Container(api, "API Gateway", "HTTP reverse proxy")
+Container_Boundary(reg, "Дома и устройства") {
+  Component(http, "HTTP API", "Go", "Принимает запросы на вход,\nпроверку доступа и привязку")
+  Component(auth, "Проверка прав", "Go", "Проверяет учётную запись,\nроль в доме и доступ к устройству")
+  Component(bind, "Подключение комплекта", "Go", "Проверяет код и профиль,\nзакрепляет устройство за домом")
+  Component(repo, "Реестр", "Go / pgx", "Хранит дома, роли, привязки\nи возможности моделей")
+  Component(acl, "Настройка MQTT", "Go", "Разрешает устройству работу\nтолько со своими топиками")
+}
+ContainerDb(db, "homes", "PostgreSQL")
+ContainerQueue(bus, "MQTT-брокер", "Mosquitto")
+Rel_R(api, http, "Вход, права, устройства", "HTTP / JSON")
+Rel_D(http, auth, "Проверяет доступ")
+Rel_D(http, bind, "Запускает привязку")
+Rel_L(bind, auth, "Проверяет право\nдобавления")
+Rel_D(auth, repo, "Читает роли\nи привязку")
+Rel_D(bind, repo, "Резервирует код,\nменяет статус")
+Rel_D(bind, acl, "Выдаёт права")
+Rel_L(repo, db, "Читает и изменяет реестр", "SQL")
+Rel_R(acl, bus, "Задаёт ACL", "MQTT / Dynamic Security")
+@enduml

@@ -1,0 +1,25 @@
+@startuml
+skinparam backgroundColor #FDFEFF
+!include <C4/C4_Component>
+skinparam ranksep 32
+skinparam nodesep 38
+title Сценарии • Выполнение правила по показанию датчика
+Container(api, "API Gateway", "HTTP reverse proxy", "Проверяет текущие права владельца")
+ContainerQueue(bus, "MQTT-брокер", "Mosquitto")
+Container_Boundary(rule, "Сценарии") {
+  Component(http, "HTTP API", "Go", "Редактирует условия и действия\nдля устройств одного дома")
+  Component(sub, "Подписчик", "Go / MQTT", "Получает события датчиков\nс идентификатором измерения")
+  Component(engine, "Обработчик правил", "Go", "Проверяет условие и создаёт\nдействие при смене результата\nс ложного на истинный")
+  Component(repo, "Хранилище правил", "Go / pgx", "Хранит правила, состояние условий\nи действия к отправке")
+  Component(exec, "Исполнитель", "Go", "Передаёт команду с ID\nзапуска и сроком действия")
+}
+ContainerDb(db, "rules", "PostgreSQL")
+Rel_D(api, http, "Настраивает сценарии", "HTTP / JSON")
+Rel_L(bus, sub, "Доставляет показания", "MQTT")
+Rel_D(sub, engine, "Передаёт событие")
+Rel_D(engine, repo, "Сверяет время, исключает\nповтор события и сохраняет запуск")
+Rel_D(http, repo, "Читает и меняет правила")
+Rel_R(repo, db, "Читает и записывает", "SQL")
+Rel_U(exec, api, "Запрашивает действие\nот имени владельца", "HTTP / JSON")
+Rel_D(exec, repo, "Берёт действие,\nфиксирует результат")
+@enduml

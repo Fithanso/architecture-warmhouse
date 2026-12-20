@@ -1,0 +1,106 @@
+@startuml
+title Тёплый дом • Логическая модель данных
+skinparam backgroundColor #FDFEFF
+skinparam shadowing false
+skinparam linetype spline
+skinparam nodesep 42
+skinparam ranksep 46
+skinparam class {
+  BackgroundColor #F1F7FC
+  BorderColor #35648C
+  ArrowColor #365D7B
+}
+hide circle
+
+entity "Пользователь (User)" as usr {
+  * id : UUID <<PK>>
+  --
+  * email : string <<UK>>
+  * name : string
+}
+entity "Доступ (HouseAccess)" as access {
+  * user_id : UUID <<PK, FK>>
+  * house_id : UUID <<PK, FK>>
+  --
+  * role : owner / resident
+}
+entity "Дом (House)" as house {
+  * id : UUID <<PK>>
+  --
+  * name : string
+  * address : string
+}
+entity "Модуль (Module)" as mod {
+  * id : UUID <<PK>>
+  --
+  * house_id : UUID <<FK>>
+  * kind : string
+  * name : string
+}
+entity "Тип устройства (DeviceType)" as dtype {
+  * id : UUID <<PK>>
+  --
+  * name : string
+  * protocol : string
+  * capabilities : string[]
+}
+entity "Устройство (Device)" as dev #D8EAF9 {
+  * id : UUID <<PK>>
+  --
+  * module_id : UUID <<FK>>
+  * type_id : UUID <<FK>>
+  * serial_number : string <<UK>>
+  * location : string
+  * status : string
+}
+entity "Измерение (TelemetryData)" as data {
+  * event_id : UUID <<PK>>
+  --
+  * device_id : UUID <<REF>>
+  * metric : string
+  * value : decimal
+  * unit : string
+  * measured_at : timestamp
+}
+entity "Сценарий (Scenario)" as rule {
+  * id : UUID <<PK>>
+  --
+  * owner_id : UUID <<REF>>
+  * sensor_id : UUID <<REF>>
+  * target_id : UUID <<REF>>
+  * metric : string
+  * operator : string
+  * threshold : decimal
+  * action : string
+  * enabled : boolean
+}
+entity "Команда (Command)" as cmd {
+  * command_id : UUID <<PK>>
+  --
+  * device_id : UUID <<REF>>
+  * action : string
+  * status : string
+  * created_at : timestamp
+  * expires_at : timestamp
+}
+entity "Сеанс просмотра (VideoSession)" as video {
+  * id : UUID <<PK>>
+  --
+  * camera_id : UUID <<REF>>
+  * user_id : UUID <<REF>>
+  * expires_at : timestamp
+}
+
+usr ||-right-o{ access
+house ||-left-|{ access
+house ||-down-o{ mod
+mod ||-down-o{ dev
+dtype ||-left-o{ dev
+dev ||..o{ data
+dev ||..o{ cmd
+dev ||.down.o{ video : камера
+usr ||..o{ video : смотрит
+usr ||..o{ rule : создаёт
+dev ||.left.o{ rule : источник
+dev ||.left.o{ rule : исполнитель
+@enduml
